@@ -1040,6 +1040,7 @@ nav.mobc{display:none}
     <div class="pb">
       <div class="grp">Camadas</div>
       <div id="cLayers"></div>
+      <div id="cPot"></div>
       <div class="grp">Clientes investidores<small>Novos clientes entram aqui como novas camadas.</small></div>
       <div id="cClients"></div>
       <div id="cBeta"></div>
@@ -1662,7 +1663,13 @@ const muniOf = p => (p.ibge && BY[p.ibge]) ? p.ibge : (MBYN[nrm(p.cid)+'|'+p.uf]
 function km(a,b){ const r=Math.PI/180, dl=(b.lat-a.lat)*r, dn=(b.lng-a.lng)*r; const h=Math.sin(dl/2)**2+Math.cos(a.lat*r)*Math.cos(b.lat*r)*Math.sin(dn/2)**2; return 12742*Math.asin(Math.sqrt(h)); }
 const fkm = d => d<1 ? Math.round(d*1000/10)*10+' m' : nf1.format(d)+' km';
 const fdate = s => { try{ return new Date(s).toLocaleDateString('pt-BR'); }catch(e){ return ''; } };
-const visibleP = p => C.on[p.L.id] && !(C.oper && p.L.tipo==='carregador' && p.off);
+/* faixas de potência dos carregadores (cor e filtro) */
+const POTF = [{id:'a', nome:'30 a 49 kW', cor:'#F5C518', gl:'#14182C', t:kw=>kw>=30&&kw<50},
+              {id:'b', nome:'50 kW ou mais', cor:'#D7263D', gl:'#fff', t:kw=>kw>=50},
+              {id:'u', nome:'Potência não informada', cor:'#706F6F', gl:'#fff', t:kw=>!(kw>=30)}];
+const potOf = p => POTF.find(f=>f.t(p.kw));
+const POTON = () => !!CFG.teste; // em validação no site de teste
+const visibleP = p => C.on[p.L.id] && !(C.oper && p.L.tipo==='carregador' && p.off) && !(POTON() && p.L.tipo==='carregador' && C.pot && !C.pot[potOf(p).id]);
 const KC = Math.cos(-25.5*Math.PI/180);
 function unproj(d){ // caminho SVG do mapa estratégico (M x y l dx dy ... z) -> anéis [lat,lng]
   const rings=[]; let cur=null, x=0, y=0, cmd='';
@@ -1690,12 +1697,12 @@ function glyph(l, size, dy){ const g=(GLYPH[l.icone]||GLYPH.loja).replace('<svg 
 function mkSvg(l, o={}){
   const forma=l.forma||'circulo', small=l.tipo==='carregador' && !o.sv && !o.icon;
   const s = o.sv ? 11 : small ? 8.5 : 11;
-  const fill = o.sv ? '#14182C' : (o.plan ? '#fff' : l.cor);
+  const fill = o.sv ? '#14182C' : (o.plan ? '#fff' : (o.cor || l.cor));
   const st = o.sv ? 'stroke="#EF7F16" stroke-width="3"' : (o.aprox ? 'stroke="#fff" stroke-width="2" stroke-dasharray="3 2"' : 'stroke="#fff" stroke-width="1.5"');
   return '<svg viewBox="0 0 30 30" width="30" height="30" overflow="visible">'+(o.sel?'<circle cx="15" cy="15" r="15" fill="none" stroke="#14182C" stroke-width="3"/>':'')+
-    '<g fill="'+fill+'" '+st+'>'+SHAPE[forma](s)+'</g>'+glyph(l, small?11:(forma==='triangulo'?11:14), forma==='triangulo'?2.5:0)+'</svg>';
+    '<g fill="'+fill+'" '+st+'>'+SHAPE[forma](s)+'</g>'+glyph(l, small?11:(forma==='triangulo'?11:14), forma==='triangulo'?2.5:0).replace(/#fff/g, o.gl||'#fff')+'</svg>';
 }
-function pinHtml(p){ return '<div class="pin'+(p.off?' off':'')+(C.sel===p?' sel':'')+'">'+mkSvg(p.L,{sv:p.sv, aprox:p.aprox, sel:C.sel===p})+'</div>'; }
+function pinHtml(p){ const f=POTON()&&p.L.tipo==='carregador'?potOf(p):null; return '<div class="pin'+(p.off?' off':'')+(C.sel===p?' sel':'')+'">'+mkSvg(p.L,{sv:p.sv, aprox:p.aprox, sel:C.sel===p, cor:f&&f.cor, gl:f&&f.gl})+'</div>'; }
 const icon = p => L.divIcon({className:'pw', html:pinHtml(p), iconSize:[30,30], iconAnchor:[15,15]});
 function lyrRow(l){ return '<label class="lyr"><input type="checkbox" data-l="'+l.id+'"'+(C.on[l.id]?' checked':'')+'><span class="ic">'+mkSvg(l,{icon:true})+'</span><span class="tx"><b>'+esc(l.nome)+'</b><small>'+esc(l.desc)+'</small></span><span class="ct">'+l.pts.length+'</span><span class="sw" aria-hidden="true"></span></label>'; }
 function sidePanel(){
@@ -1704,7 +1711,7 @@ function sidePanel(){
   document.getElementById('cClients').innerHTML = cl.length ? cl.map(lyrRow).join('') : '<p class="src">Nenhum cliente cadastrado.</p>';
   document.querySelectorAll('#cSide input[data-l]').forEach(i=>i.onchange=()=>{ C.on[i.dataset.l]=i.checked; applyVis(); });
   const nsv = LBY.carregadores ? LBY.carregadores.pts.filter(p=>p.sv).length : 0;
-  document.getElementById('cNote').innerHTML = '<p><b>Como ler os marcadores.</b> A cor indica a camada. '+(nsv?'Azul-marinho com anel laranja = carregador da Solar Vale / SV Charge. ':'')+'Carregadores de terceiros em cinza; apagado = fora de operação. Contorno tracejado = localização aproximada (endereço não encontrado com exatidão; conferir).</p><p style="margin:0"><b>Fotos.</b> Lojas BYD trazem a foto do localizador oficial. Nos demais pontos, use “Street View” ou envie uma foto da fachada pela ficha.</p>';
+  document.getElementById('cNote').innerHTML = '<p><b>Como ler os marcadores.</b> A cor indica a camada. '+(nsv?'Azul-marinho com anel laranja = carregador da Solar Vale / SV Charge. ':'')+(POTON()?'Carregadores de terceiros por potência: amarelo = 30 a 49 kW, vermelho = 50 kW ou mais, cinza = potência não informada; apagado = fora de operação.':'Carregadores de terceiros em cinza; apagado = fora de operação.')+' Contorno tracejado = localização aproximada (endereço não encontrado com exatidão; conferir).</p><p style="margin:0"><b>Fotos.</b> Lojas BYD trazem a foto do localizador oficial. Nos demais pontos, use “Street View” ou envie uma foto da fachada pela ficha.</p>';
 }
 function syncInputs(){ document.querySelectorAll('#cSide input[data-l]').forEach(i=>i.checked=!!C.on[i.dataset.l]); }
 function offl(){ document.getElementById('cOffl').style.display = (C.tileErr>3 && C.tileOk===0) ? 'block' : 'none'; }
@@ -1768,7 +1775,7 @@ function selPt(p,opt={}){
   if(!p) return;
   const prev=C.sel; C.sel=p;
   if(prev&&prev!==p){ const pm=C.mk.get(prev.k); if(pm){ pm.setIcon(icon(prev)); pm.setZIndexOffset(prev.L.tipo==='carregador'?0:500); } }
-  if(!visibleP(p)){ C.on[p.L.id]=true; if(p.off) { C.oper=false; document.getElementById('cOper').checked=false; } syncInputs(); applyVis(); }
+  if(!visibleP(p)){ C.on[p.L.id]=true; if(C.pot && p.L.tipo==='carregador'){ const f=potOf(p); C.pot[f.id]=true; const i=document.querySelector('#cPot input[data-pot="'+f.id+'"]'); if(i) i.checked=true; } if(p.off) { C.oper=false; document.getElementById('cOper').checked=false; } syncInputs(); applyVis(); }
   const mk=C.mk.get(p.k); if(mk){ mk.setIcon(icon(p)); mk.setZIndexOffset(3000); }
   if(window.innerWidth<=900) setCView('map');
   cFicha(p);
@@ -1918,7 +1925,8 @@ function metComercial(){
 
 /* ---------- recursos em teste (só no site de teste: CFG.teste) ----------
    1) Potencial de cada loja de cliente investidor  2) Mapa de lacunas de recarga */
-const BETA = !!CFG.teste;
+const BETA = true; // potencial das lojas: aprovado para o oficial em 07/12/2026
+const TESTE = !!CFG.teste;
 const RAP = () => LBY.carregadores ? LBY.carregadores.pts.filter(q=>!q.off && q.kw>=40) : [];
 const kmq = (a,b) => { const dx=(b.lng-a.lng)*111.32*Math.cos((a.lat+b.lat)*Math.PI/360), dy=(b.lat-a.lat)*110.57; return Math.sqrt(dx*dx+dy*dy); };
 let _RL=null;
@@ -1969,16 +1977,22 @@ function renderOps(){ // potencial das lojas: só dos clientes com a camada liga
   if(!cl.length){ box.innerHTML=''; return; }
   const ops=cl.flatMap(l=>l.pts).map(p=>({p,o:oport(p)})).sort((a,b)=>b.o.pts-a.o.pts || a.p.n.localeCompare(b.p.n));
   const cnt=nv=>ops.filter(x=>x.o.nv===nv).length;
-  box.innerHTML='<div class="grp">Potencial das lojas dos clientes <span class="tag cand">teste</span><small>'+cnt('alto')+' alto · '+cnt('médio')+' médio · '+cnt('baixo')+' baixo</small></div>'+
+  box.innerHTML='<div class="grp">Potencial das lojas dos clientes'+(TESTE?' <span class="tag cand">teste</span>':'')+'<small>'+cnt('alto')+' alto · '+cnt('médio')+' médio · '+cnt('baixo')+' baixo</small></div>'+
     '<ul class="plist" id="opList">'+ops.map(x=>'<li data-k="'+esc(x.p.k)+'"><i style="background:'+NVC[x.o.nv]+'"></i><span>'+esc(x.p.n)+'</span><small>'+x.o.nv+' · '+x.o.pts+' pt</small></li>').join('')+'</ul>';
   box.querySelectorAll('#opList li').forEach(li=>li.onclick=()=>selPt(PBY[li.dataset.k],{from:'list'}));
 }
 function betaPanel(){
   if(!BETA) return;
-  document.querySelector('header').insertAdjacentHTML('beforeend','<span title="Novos recursos em validação. Acessos não são registrados." style="background:#EF7F16;color:#14182C;font:700 12px Barlow,sans-serif;border-radius:6px;padding:3px 8px;white-space:nowrap">VERSÃO DE TESTE</span>');
-  document.title='[TESTE] '+document.title;
+  if(POTON() && LBY.carregadores){
+    C.pot={a:true,b:true,u:true}; const ps=LBY.carregadores.pts;
+    document.getElementById('cPot').innerHTML='<div style="margin:2px 0 8px 34px;font-size:13px"><div style="font-weight:700;margin-bottom:2px">Carregadores por potência <span class="tag cand">teste</span></div>'+
+      POTF.map(f=>'<label class="chk" style="margin:2px 0"><input type="checkbox" data-pot="'+f.id+'" checked> <svg width="14" height="14" viewBox="0 0 14 14" style="flex:none"><circle cx="7" cy="7" r="6" fill="'+f.cor+'" stroke="#fff" stroke-width="1"/></svg> '+f.nome+' <small style="color:var(--ink3)">('+ps.filter(p=>potOf(p)===f).length+')</small></label>').join('')+'</div>';
+    document.querySelectorAll('#cPot input[data-pot]').forEach(i=>i.onchange=()=>{ C.pot[i.dataset.pot]=i.checked; applyVis(); });
+  }
+  if(TESTE) document.querySelector('header').insertAdjacentHTML('beforeend','<span title="Novos recursos em validação. Acessos não são registrados." style="background:#EF7F16;color:#14182C;font:700 12px Barlow,sans-serif;border-radius:6px;padding:3px 8px;white-space:nowrap">VERSÃO DE TESTE</span>');
+  if(TESTE) document.title='[TESTE] '+document.title;
   renderOps();
-  document.getElementById('metBody').insertAdjacentHTML('beforeend', `<h3>Recurso em teste: potencial das lojas dos clientes</h3>
+  document.getElementById('metBody').insertAdjacentHTML('beforeend', `<h3>Potencial das lojas dos clientes</h3>
 <p><b>Potencial da loja</b> (lojas de clientes investidores) soma três critérios, de 0 a 2 pontos cada:</p>
 <ul>
 <li><b>Carregador ≥40 kW em operação mais próximo</b> (camada de carregadores, linha reta): mais de 15 km = 2; de 5 a 15 km = 1; menos de 5 km = 0. Menos concorrência perto = mais potencial.</li>
