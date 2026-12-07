@@ -1741,6 +1741,7 @@ function applyVis(){
   if(!C.map) return;
   LAY.forEach(l=>{ const g=C.grp[l.id]; g.clearLayers(); l.pts.forEach(p=>{ if(visibleP(p)) g.addLayer(C.mk.get(p.k)); }); });
   renderList();
+  if(BETA) renderOps();
 }
 function paintMunis(){
   if(!C.munL) return;
@@ -1962,49 +1963,22 @@ function opHtml(p){
       ['Fluxo na rodovia (até '+OP_RAIO_VMDA+' km)', o.via ? esc(o.via.n)+': <b>'+fmt(o.via.t)+'</b> veículos/dia'+pt(o.pv) : 'nenhuma rodovia com contagem por perto'+pt(o.pv)]
     ])+'<div class="src" style="margin-top:6px">Total: '+o.pts+' de 6 pontos. 5–6 = alto · 3–4 = médio · 0–2 = baixo. Distâncias em linha reta; só conta carregadores da nossa camada (cidades dos estudos e da validação PlugShare). Regra completa em Método.</div></div>';
 }
-/* lacunas: lojas BYD e trechos de rodovia movimentada sem carregador ≥40 kW mapeado a até X km */
-const GAP = {on:false, km:15, vmda:15000, lyr:null};
-function gapCalc(){
-  const rap=RAP(), X=GAP.km, near=pt=>rap.some(q=>kmq(pt,q)<=X);
-  const byd=(LBY.byd?LBY.byd.pts:[]).filter(p=>!near(p));
-  const seg=[]; let kmTot=0;
-  roadLines().forEach(r=>{ if(r.t<GAP.vmda) return; let run=null;
-    const flush=()=>{ if(run&&run.length>1){ seg.push({ll:run, r}); } run=null; };
-    for(let i=0;i<r.ln.length;i++){ const a=r.ln[i]; const g=!near(a);
-      if(g){ if(!run) run=i?[r.ln[i-1]]:[]; run.push(a); if(i) kmTot+=kmq(r.ln[i-1],a); } else { if(run) run.push(a); flush(); } }
-    flush(); });
-  return {byd, seg, kmTot};
-}
-function drawGaps(){
-  if(!C.map) return;
-  if(GAP.lyr){ C.map.removeLayer(GAP.lyr); GAP.lyr=null; }
-  const st=document.getElementById('gapSt'); if(!GAP.on){ if(st) st.innerHTML=''; return; }
-  const g=gapCalc(); GAP.lyr=L.layerGroup().addTo(C.map);
-  if(!C.map.getPane('gaps')){ C.map.createPane('gaps'); C.map.getPane('gaps').style.zIndex=420; }
-  g.seg.forEach(s=>L.polyline(s.ll.map(a=>[a.lat,a.lng]),{pane:'gaps', color:'#D7263D', weight:6, opacity:.75, lineCap:'round'}).bindTooltip(esc(s.r.n)+' · '+fmt(s.r.t)+' veículos/dia · sem carregador ≥40 kW mapeado a até '+GAP.km+' km',{sticky:true, className:'ctip'}).addTo(GAP.lyr));
-  g.byd.forEach(p=>L.circle([p.lat,p.lng],{pane:'gaps', radius:GAP.km*1000, color:'#D7263D', weight:2, dashArray:'6 5', fillColor:'#D7263D', fillOpacity:.08, interactive:false}).addTo(GAP.lyr));
-  if(st) st.innerHTML='<b>'+g.byd.length+'</b> loja'+(g.byd.length===1?'':'s')+' BYD e <b>'+fmt(Math.round(g.kmTot))+' km</b> de rodovia com ≥'+fmt(GAP.vmda)+' veículos/dia sem carregador ≥40 kW mapeado a até '+GAP.km+' km.'+
-    (g.byd.length?'<br>'+g.byd.map(p=>'<button class="lnk2" data-k="'+esc(p.k)+'">'+esc(p.n)+'</button>').join(' · '):'');
-  st.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>selPt(PBY[b.dataset.k],{from:'list'}));
+function renderOps(){ // potencial das lojas: só dos clientes com a camada ligada
+  const box=document.getElementById('cBeta'); if(!BETA||!box) return;
+  const cl=LAY.filter(l=>l.tipo==='cliente' && C.on[l.id]);
+  if(!cl.length){ box.innerHTML=''; return; }
+  const ops=cl.flatMap(l=>l.pts).map(p=>({p,o:oport(p)})).sort((a,b)=>b.o.pts-a.o.pts || a.p.n.localeCompare(b.p.n));
+  const cnt=nv=>ops.filter(x=>x.o.nv===nv).length;
+  box.innerHTML='<div class="grp">Potencial das lojas dos clientes <span class="tag cand">teste</span><small>'+cnt('alto')+' alto · '+cnt('médio')+' médio · '+cnt('baixo')+' baixo</small></div>'+
+    '<ul class="plist" id="opList">'+ops.map(x=>'<li data-k="'+esc(x.p.k)+'"><i style="background:'+NVC[x.o.nv]+'"></i><span>'+esc(x.p.n)+'</span><small>'+x.o.nv+' · '+x.o.pts+' pt</small></li>').join('')+'</ul>';
+  box.querySelectorAll('#opList li').forEach(li=>li.onclick=()=>selPt(PBY[li.dataset.k],{from:'list'}));
 }
 function betaPanel(){
   if(!BETA) return;
   document.querySelector('header').insertAdjacentHTML('beforeend','<span title="Novos recursos em validação. Acessos não são registrados." style="background:#EF7F16;color:#14182C;font:700 12px Barlow,sans-serif;border-radius:6px;padding:3px 8px;white-space:nowrap">VERSÃO DE TESTE</span>');
   document.title='[TESTE] '+document.title;
-  const cl=LAY.filter(l=>l.tipo==='cliente');
-  const ops=cl.flatMap(l=>l.pts).map(p=>({p,o:oport(p)})).sort((a,b)=>b.o.pts-a.o.pts || a.p.n.localeCompare(b.p.n));
-  const cnt=nv=>ops.filter(x=>x.o.nv===nv).length;
-  document.getElementById('cBeta').innerHTML=
-    '<div class="grp">Lacunas de recarga <span class="tag cand">teste</span></div>'+
-    '<label class="chk"><input type="checkbox" id="gapOn"> Destacar lojas BYD e rodovias movimentadas sem carregador ≥40 kW por perto</label>'+
-    '<div style="display:flex;align-items:center;gap:8px;font-size:13px;margin:4px 0 2px"><span>Raio</span><input type="range" id="gapKm" min="5" max="50" step="5" value="'+GAP.km+'" style="flex:1" aria-label="Raio em km"><b id="gapKmV">'+GAP.km+' km</b></div>'+
-    '<div class="src" id="gapSt" style="margin-bottom:6px"></div>'+
-    '<div class="grp">Potencial das lojas dos clientes <span class="tag cand">teste</span><small>'+cnt('alto')+' alto · '+cnt('médio')+' médio · '+cnt('baixo')+' baixo</small></div>'+
-    '<ul class="plist" id="opList">'+ops.map(x=>'<li data-k="'+esc(x.p.k)+'"><i style="background:'+NVC[x.o.nv]+'"></i><span>'+esc(x.p.n)+'</span><small>'+x.o.nv+' · '+x.o.pts+' pt</small></li>').join('')+'</ul>';
-  document.querySelectorAll('#opList li').forEach(li=>li.onclick=()=>selPt(PBY[li.dataset.k],{from:'list'}));
-  document.getElementById('gapOn').onchange=e=>{ GAP.on=e.target.checked; drawGaps(); };
-  document.getElementById('gapKm').oninput=e=>{ GAP.km=+e.target.value; document.getElementById('gapKmV').textContent=GAP.km+' km'; drawGaps(); };
-  document.getElementById('metBody').insertAdjacentHTML('beforeend', `<h3>Recursos em teste: potencial das lojas e lacunas de recarga</h3>
+  renderOps();
+  document.getElementById('metBody').insertAdjacentHTML('beforeend', `<h3>Recurso em teste: potencial das lojas dos clientes</h3>
 <p><b>Potencial da loja</b> (lojas de clientes investidores) soma três critérios, de 0 a 2 pontos cada:</p>
 <ul>
 <li><b>Carregador ≥40 kW em operação mais próximo</b> (camada de carregadores, linha reta): mais de 15 km = 2; de 5 a 15 km = 1; menos de 5 km = 0. Menos concorrência perto = mais potencial.</li>
@@ -2012,7 +1986,7 @@ function betaPanel(){
 <li><b>Fluxo na rodovia</b>: maior VMDa (veículos/dia, DNIT/DER) de rodovia a até ${OP_RAIO_VMDA} km da loja: 20 mil ou mais = 2; de 8 mil a 19,9 mil = 1; menos de 8 mil ou sem rodovia com contagem = 0.</li>
 </ul>
 <p>Total de 5–6 = <b>alto</b>, 3–4 = <b>médio</b>, 0–2 = <b>baixo</b>. É uma triagem para priorizar visitas, não um estudo de viabilidade.</p>
-<p><b>Lacunas de recarga</b>: em vermelho, lojas BYD (círculo do raio escolhido) e trechos de rodovia com ${fmt(GAP.vmda)} veículos/dia ou mais que não têm nenhum carregador ≥40 kW em operação da nossa camada a até X km. <b>Atenção:</b> a camada só tem carregadores das cidades levantadas nos estudos e na validação PlugShare; fora delas, "sem carregador mapeado" não quer dizer que não exista carregador.</p>`);
+`);
 }
 
 /* ---------- init ---------- */
